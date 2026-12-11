@@ -1,0 +1,83 @@
+
+name: Auto Extract ZIP
+
+on:
+  push:
+    paths:
+      - '*.zip'
+  workflow_dispatch:
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract ZIP and remove extra folder
+        run: |
+          python - <<'PY'
+          import zipfile
+          import shutil
+          from pathlib import Path, PurePosixPath
+
+          zips = list(Path('.').glob('*.zip'))
+
+          for z in zips:
+              with zipfile.ZipFile(z) as archive:
+                  files = [
+                      i for i in archive.infolist()
+                      if not i.is_dir()
+                      and not i.filename.startswith('__MACOSX/')
+                  ]
+
+                  if not files:
+                      continue
+
+                  parts = [PurePosixPath(i.filename).parts for i in files]
+
+                  common = parts[0][0] if all(
+                      len(p) > 1 and p[0] == parts[0][0]
+                      for p in parts
+                  ) else None
+
+                  for info in files:
+                      p = PurePosixPath(info.filename)
+
+                      if p.is_absolute() or '..' in p.parts:
+                          raise ValueError("Unsafe ZIP path")
+
+                      relative = p.parts[1:] if common else p.parts
+                      target = Path('.').joinpath(*relative).resolve()
+
+                      if not target.is_relative_to(Path('.').resolve()):
+                          raise ValueError("Unsafe ZIP path")
+
+                      target.parent.mkdir(parents=True, exist_ok=True)
+
+                      with archive.open(info) as src:
+                          with open(target, 'wb') as dst:
+                              shutil.copyfileobj(src, dst)
+
+          # Remove the old extra folder after extraction
+          old = Path('kira_v2-Master')
+          if old.exists():
+              shutil.rmtree(old)
+
+          print("ZIP extraction completed successfully")
+          PY
+
+
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A -- . ':!.github/workflows/**'
+
+          git diff --cached --quiet || git commit -m "Move project files to root"
+          git push
