@@ -1,0 +1,8 @@
+.env
+token.json
+client_secret.json
+*.session*
+clips.db
+work/
+venv/
+__pycache__/
